@@ -77,7 +77,7 @@ app.get('*', async (c) => {
             return _url.toString()
         } catch (error) {
             logger.error(`Invalid RSSHub node url: ${node.url}`)
-            logger.error(error)
+            logger.error(error instanceof Error ? (error.stack || error.message) : String(error))
             return null
         }
     }
@@ -136,7 +136,7 @@ app.get('*', async (c) => {
                 const res = await fetchNode(node, nodeUrl)
                 return respondWithUpstream(res)
             } catch (error) {
-                logger.error(error)
+                logger.error(error instanceof Error ? (error.stack || error.message) : String(error))
                 // 忽略错误，继续请求下一个节点
                 continue
             }

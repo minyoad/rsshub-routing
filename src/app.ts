@@ -10,7 +10,11 @@ import { __DEV__ } from './env'
 import { loggerMiddleware } from './middlewares/logger'
 import { errorhandler, notFoundHandler } from './middlewares/error'
 import { Bindings } from './types'
+import { installCachePolyfill } from './utils/cache-polyfill'
 import routes from './routes'
+
+// Node.js / Vercel 缺少 Web Cache API，注入内存缓存；Cloudflare Workers 使用原生实现
+installCachePolyfill()
 
 const app = new Hono<{ Bindings: Bindings }>()
 app.use(loggerMiddleware)
@@ -29,6 +33,8 @@ app.use((c, next) => {
     return cache({
         cacheName: 'rsshub-cache',
         cacheControl,
+        // Node/Vercel 下没有 executionCtx.waitUntil，显式等待写入完成
+        wait: true,
     })(c, next)
 })
 
