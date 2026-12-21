@@ -12,8 +12,33 @@ services:
       NODE_ENV: production
       PORT: 3000
       TZ: "Asia/Shanghai"
+
+      # 运行模式：loadbalance(负载均衡) / failover(自动容灾) / quickresponse(快速响应)
+      MODE: loadbalance
+      # 超时时间(ms)
+      TIMEOUT: 60000
+      # 最大实例节点数
+      MAX_NODE_NUM: 6
+      # 缓存时间(秒)
+      CACHE_MAX_AGE: 300
+
+      # 日志级别 / 是否写入日志文件
+      LOG_LEVEL: http
+      LOGFILES: "false"
+      # 最大请求体大小(字节)，默认 64KB
+      # MAX_BODY_SIZE: 65536
+      # 响应体大小上限(字节)，默认 10MB
+      # MAX_RESPONSE_SIZE: 10485760
+
+      # 允许跨 host 重定向的目标，逗号分隔，默认仅同源
+      # ALLOW_REDIRECT_HOSTS: ''
+      # 是否允许跨 host 重定向到内网地址，默认 false（同源不受限制）
+      # ALLOW_PRIVATE_REDIRECTS: 'false'
+
       # 公网部署必须设置访问码，否则任何人都可以借用本服务
       # AUTH_KEY: '请替换为足够随机的访问码'
+
+      # RSSHub 实例 URL，逗号分隔；官方实例 https://rsshub.app 默认加入
       RSSHUB_NODE_URLS: 'https://rsshub.rssforever.com, https://hub.slarker.me, https://rsshub.pseudoyu.com, https://rsshub.ktachibana.party, https://rsshub.woodland.cafe, https://rss.owo.nz, https://yangzhi.app, https://rsshub.henry.wang, https://rss.peachyjoy.top, https://rsshub.speednet.icu'
       # 节点健康策略：连续失败达到阈值后临时排除节点，冷却期结束后自动恢复
       # NODE_FAILURE_THRESHOLD: 2
