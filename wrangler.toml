@@ -37,6 +37,12 @@ MAX_NODE_NUM = 6
 # 节点健康策略：连续失败达到阈值后临时排除节点，冷却期结束后自动恢复
 NODE_FAILURE_THRESHOLD = 2
 NODE_COOLDOWN_MS = 300000
+# 是否自动从官方文档拉取公共实例，默认 true
+AUTO_UPDATE_NODES = true
+# 官方实例列表缓存时间(秒)，默认 3600
+NODE_LIST_CACHE_TTL = 3600
+# 是否探测官方实例 /healthz 过滤失效节点，默认 true
+NODE_PROBE_HEALTH = true
 
 [env.dev]
 # Development 环境配置

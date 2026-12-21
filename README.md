@@ -248,6 +248,18 @@ MAX_NODE_NUM=6
 # 禁用时长(毫秒)，默认 300000（5 分钟）
 # NODE_COOLDOWN_MS=300000
 
+# 是否自动从 RSSHub 官方文档拉取公共实例并合并到节点池，默认 true
+# 数据源：https://github.com/RSSNext/rsshub-docs 的 InstanceList.vue
+# 拉取失败时自动回退到 RSSHUB_NODE_URLS 中配置的节点
+# 本地配置的节点优先，按 URL 去重
+# AUTO_UPDATE_NODES=true
+# 官方实例列表缓存时间(秒)，默认 3600（1 小时）
+# NODE_LIST_CACHE_TTL=3600
+# 是否并发探测官方实例的 /healthz，只保留响应正常的节点，默认 true
+# 探测失败的节点会被直接过滤，不进入节点池
+# 若网络环境导致大量误判，可设为 false 关闭探测
+# NODE_PROBE_HEALTH=true
+
 # 缓存时间(秒)
 CACHE_MAX_AGE=300
 
@@ -280,6 +292,19 @@ MODE = 'loadbalance'
 若所有节点都被临时排除，服务会回退到全量节点继续尝试，避免节点池为空导致服务不可用。
 
 > 该状态为进程内维护：在 Node/Docker 单实例部署下跨请求生效；在 Vercel / Cloudflare Workers 等 serverless 环境下每个实例独立维护，不跨实例共享。
+
+### 自动更新公共实例
+
+服务默认会从 [RSSHub 官方文档](https://github.com/RSSNext/rsshub-docs) 的 `InstanceList.vue` 拉取公共实例列表，自动合并到节点池，无需手动维护 `RSSHUB_NODE_URLS`。
+
+- 本地配置的节点优先，按 URL 去重，避免重复请求。
+- 拉取后会并发探测每个实例的 `/healthz`（RSSHub 标准健康检查端点，官方文档也用它显示在线状态），只保留响应正常的节点，**失效节点在加入节点池前就被过滤掉**，不会浪费失败请求。探测结果随列表一起缓存。
+- 列表缓存 `NODE_LIST_CACHE_TTL`（默认 1 小时），避免每次请求都访问 GitHub。
+- 拉取失败（网络错误、超时、文件结构变化）时自动回退到 `RSSHUB_NODE_URLS` 中的静态节点，不影响服务可用性。
+- 设置 `NODE_PROBE_HEALTH=false` 可关闭健康探测；设置 `AUTO_UPDATE_NODES=false` 可完全关闭自动更新，仅使用静态配置。
+- 若你的网络环境探测官方实例大量超时造成误判，可关闭探测，改由下方的「自动排除不可访问节点」机制在实际请求失败后再临时排除。
+
+> 官方文档的 `instances.md` 已改版，实例列表实际存放在 `.vitepress/theme/components/InstanceList.vue` 的 `instances` 数组中，因此本功能直接读取该文件。
 
 ## 📚FAQ
 

@@ -6,6 +6,7 @@ import { Bindings } from '../types'
 import { constantTimeEqual, createAuthCode, NodeConfig, parseNodeUrls, weightedRandomPick } from '@/utils/helper'
 import { DEFAULT_MAX_RESPONSE_SIZE, proxyFetch, ProxyFetchOptions, ProxyFetchResult } from '@/utils/proxy-fetch'
 import { filterAvailableNodes, markNodeFailure, markNodeSuccess, NodeHealthOptions } from '@/utils/node-health'
+import { fetchOfficialNodes } from '@/utils/official-nodes'
 import logger from '@/middlewares/logger'
 
 // 官方实例，默认加入节点池
@@ -64,7 +65,22 @@ app.get('*', async (c) => {
     const parsedNodes = parseNodeUrls(RSSHUB_NODE_URLS)
     // 若用户未显式配置默认节点，则自动添加到节点池
     const hasDefaultNode = parsedNodes.some((n) => n.url === DEFAULT_NODE.url)
-    const allNodes = hasDefaultNode ? parsedNodes : [DEFAULT_NODE, ...parsedNodes]
+    const localNodes = hasDefaultNode ? parsedNodes : [DEFAULT_NODE, ...parsedNodes]
+
+    // 自动从官方文档拉取公共实例，按 URL 去重后合并（本地配置优先）
+    const autoUpdate = env(c).AUTO_UPDATE_NODES !== 'false'
+    const cacheTtl = Math.max(parseInt(env(c).NODE_LIST_CACHE_TTL) || 3600, 1)
+    const probeHealth = env(c).NODE_PROBE_HEALTH !== 'false'
+    const officialNodes = autoUpdate ? await fetchOfficialNodes(cacheTtl, probeHealth) : []
+    const seenUrls = new Set(localNodes.map((n) => n.url))
+    const allNodes = [...localNodes]
+    for (const node of officialNodes) {
+        if (!seenUrls.has(node.url)) {
+            seenUrls.add(node.url)
+            allNodes.push(node)
+        }
+    }
+
     // 自动排除处于禁用期的节点；全部被禁用时回退到全量节点
     const availableNodes = filterAvailableNodes(allNodes)
 

@@ -21,4 +21,10 @@ export type Bindings = {
     NODE_FAILURE_THRESHOLD: string
     // 节点禁用时长（毫秒），到期后自动恢复，默认 300000（5 分钟）
     NODE_COOLDOWN_MS: string
+    // 是否自动从官方文档拉取公共实例，默认 true（仅 false 时关闭）
+    AUTO_UPDATE_NODES: string
+    // 官方实例列表缓存时间（秒），默认 3600
+    NODE_LIST_CACHE_TTL: string
+    // 是否探测官方实例的 /healthz 以过滤失效节点，默认 true（仅 false 时关闭）
+    NODE_PROBE_HEALTH: string
 }
