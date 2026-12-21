@@ -17,4 +17,8 @@ export type Bindings = {
     // 运行模式：负载均衡/自动容灾/快速响应
     MODE: 'loadbalance' | 'failover' | 'quickresponse'
     MAX_NODE_NUM: string
+    // 节点连续失败多少次后被临时禁用，默认 2
+    NODE_FAILURE_THRESHOLD: string
+    // 节点禁用时长（毫秒），到期后自动恢复，默认 300000（5 分钟）
+    NODE_COOLDOWN_MS: string
 }

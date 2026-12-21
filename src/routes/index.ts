@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception'
 import { Bindings } from '../types'
 import { constantTimeEqual, createAuthCode, NodeConfig, parseNodeUrls, weightedRandomPick } from '@/utils/helper'
 import { DEFAULT_MAX_RESPONSE_SIZE, proxyFetch, ProxyFetchOptions, ProxyFetchResult } from '@/utils/proxy-fetch'
+import { filterAvailableNodes, markNodeFailure, markNodeSuccess, NodeHealthOptions } from '@/utils/node-health'
 import logger from '@/middlewares/logger'
 
 // 官方实例，默认加入节点池
@@ -42,6 +43,11 @@ app.get('*', async (c) => {
         allowedRedirectHosts: (env(c).ALLOW_REDIRECT_HOSTS || '').split(','),
         allowPrivateRedirects: env(c).ALLOW_PRIVATE_REDIRECTS === 'true',
     }
+    // 节点健康策略：连续失败达到阈值后临时禁用，冷却期结束后自动恢复
+    const nodeHealthOptions: NodeHealthOptions = {
+        failureThreshold: Math.max(parseInt(env(c).NODE_FAILURE_THRESHOLD) || 2, 1),
+        cooldownMs: Math.max(parseInt(env(c).NODE_COOLDOWN_MS) || 300000, 1000),
+    }
     if (AUTH_KEY) {
         if (!authKey && !authCode) {
             throw new HTTPException(403, { message: 'Auth key or auth code is required' })
@@ -59,6 +65,8 @@ app.get('*', async (c) => {
     // 若用户未显式配置默认节点，则自动添加到节点池
     const hasDefaultNode = parsedNodes.some((n) => n.url === DEFAULT_NODE.url)
     const allNodes = hasDefaultNode ? parsedNodes : [DEFAULT_NODE, ...parsedNodes]
+    // 自动排除处于禁用期的节点；全部被禁用时回退到全量节点
+    const availableNodes = filterAvailableNodes(allNodes)
 
     // 将 NodeConfig 转换为带路径和查询参数的完整 URL
     const makeUrl = (node: NodeConfig) => {
@@ -85,12 +93,27 @@ app.get('*', async (c) => {
         return c.body(res.body)
     }
 
+    // 统一请求节点并反馈健康状态：成功重置、失败累计
+    const fetchNode = async (node: NodeConfig, nodeUrl: string): Promise<ProxyFetchResult> => {
+        try {
+            const res = await proxyFetch(nodeUrl, proxyOptions)
+            if (isFailedResponse(res.contentType)) {
+                throw new HTTPException(500, { message: 'RSSHub node is failed' })
+            }
+            markNodeSuccess(node.url)
+            return res
+        } catch (error) {
+            markNodeFailure(node.url, nodeHealthOptions)
+            throw error
+        }
+    }
+
     // 节点池：按权重抽样，且总数不超过 MAX_NODE_NUM
-    const poolNodes = weightedRandomPick(allNodes, Math.min(allNodes.length, MAX_NODE_NUM))
+    const poolNodes = weightedRandomPick(availableNodes, Math.min(availableNodes.length, MAX_NODE_NUM))
 
     if (MODE === 'loadbalance') {
-        // 负载均衡模式：从所有节点中按权重随机选择一个节点
-        const selectedNode = weightedRandomPick(allNodes, 1)[0]
+        // 负载均衡模式：从可用节点中按权重随机选择一个节点
+        const selectedNode = weightedRandomPick(availableNodes, 1)[0]
         if (!selectedNode) {
             throw new HTTPException(500, { message: 'No RSSHub nodes available' })
         }
@@ -98,10 +121,7 @@ app.get('*', async (c) => {
         if (!nodeUrl) {
             throw new HTTPException(500, { message: 'No valid RSSHub nodes available' })
         }
-        const res = await proxyFetch(nodeUrl, proxyOptions)
-        if (isFailedResponse(res.contentType)) {
-            throw new HTTPException(500, { message: 'RSSHub node is failed' })
-        }
+        const res = await fetchNode(selectedNode, nodeUrl)
         return respondWithUpstream(res)
     }
     if (MODE === 'failover') {
@@ -113,11 +133,7 @@ app.get('*', async (c) => {
                 continue
             }
             try {
-                const res = await proxyFetch(nodeUrl, proxyOptions)
-                // 判断 contentType 类型，除了首页之外，其他页面返回 HTML 的话判断为错误
-                if (isFailedResponse(res.contentType)) {
-                    throw new HTTPException(500, { message: 'RSSHub node is failed' })
-                }
+                const res = await fetchNode(node, nodeUrl)
                 return respondWithUpstream(res)
             } catch (error) {
                 logger.error(error)
@@ -131,19 +147,16 @@ app.get('*', async (c) => {
 
     if (MODE === 'quickresponse') {
         // 快速响应：并发请求节点池中的所有节点，返回最快的成功响应
-        const nodeUrls = poolNodes
-            .map(makeUrl)
-            .filter((url): url is string => Boolean(url))
-        if (nodeUrls.length === 0) {
+        if (poolNodes.length === 0) {
             throw new HTTPException(500, { message: 'No RSSHub nodes available' })
         }
-        const res = await Promise.any(nodeUrls.map(async (url) => {
-            const resp = await proxyFetch(url, proxyOptions)
-            // 判断 contentType 类型，除了首页之外，其他页面返回 HTML 的话判断为错误
-            if (isFailedResponse(resp.contentType)) {
-                throw new HTTPException(500, { message: 'RSSHub node is failed' })
+        // 每个请求独立反馈健康状态，失败节点会被临时排除，不依赖 Promise.any 的结果
+        const res = await Promise.any(poolNodes.map(async (node) => {
+            const nodeUrl = makeUrl(node)
+            if (!nodeUrl) {
+                throw new Error('Invalid RSSHub node url')
             }
-            return resp
+            return fetchNode(node, nodeUrl)
         }))
         return respondWithUpstream(res)
     }

@@ -242,6 +242,12 @@ RSSHUB_NODE_URLS='https://rsshub.rssforever.com, https://hub.slarker.me, https:/
 # 其他平台没有限制，以实际情况为准。
 MAX_NODE_NUM=6
 
+# 节点健康策略：节点连续失败达到阈值后会被临时排除，冷却期结束后自动恢复。
+# 连续失败次数阈值，默认 2
+# NODE_FAILURE_THRESHOLD=2
+# 禁用时长(毫秒)，默认 300000（5 分钟）
+# NODE_COOLDOWN_MS=300000
+
 # 缓存时间(秒)
 CACHE_MAX_AGE=300
 
@@ -266,6 +272,14 @@ AUTH_KEY=''
 # 可选值：loadbalance, failover, quickresponse
 MODE = 'loadbalance'
 ```
+
+### 自动排除不可访问节点
+
+服务会记录每个节点的健康状态：请求失败（网络错误、超时、非 2xx 响应，或非首页返回 HTML/XHTML/SVG 等可执行文档类型）时累计连续失败次数，达到 `NODE_FAILURE_THRESHOLD`（默认 2 次）后，该节点会被临时排除出节点池，不再参与后续请求；经过 `NODE_COOLDOWN_MS`（默认 5 分钟）冷却期后自动恢复。请求成功会立即重置该节点的失败计数。
+
+若所有节点都被临时排除，服务会回退到全量节点继续尝试，避免节点池为空导致服务不可用。
+
+> 该状态为进程内维护：在 Node/Docker 单实例部署下跨请求生效；在 Vercel / Cloudflare Workers 等 serverless 环境下每个实例独立维护，不跨实例共享。
 
 ## 📚FAQ
 

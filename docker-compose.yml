@@ -15,6 +15,9 @@ services:
       # 公网部署必须设置访问码，否则任何人都可以借用本服务
       # AUTH_KEY: '请替换为足够随机的访问码'
       RSSHUB_NODE_URLS: 'https://rsshub.rssforever.com, https://hub.slarker.me, https://rsshub.pseudoyu.com, https://rsshub.ktachibana.party, https://rsshub.woodland.cafe, https://rss.owo.nz, https://yangzhi.app, https://rsshub.henry.wang, https://rss.peachyjoy.top, https://rsshub.speednet.icu'
+      # 节点健康策略：连续失败达到阈值后临时排除节点，冷却期结束后自动恢复
+      # NODE_FAILURE_THRESHOLD: 2
+      # NODE_COOLDOWN_MS: 300000
 
     volumes:
       - ./logs:/app/logs

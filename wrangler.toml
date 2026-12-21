@@ -34,6 +34,9 @@ AUTH_KEY = ''
 # 可选值：loadbalance, failover, quickresponse
 # MODE = 'loadbalance'
 MAX_NODE_NUM = 6
+# 节点健康策略：连续失败达到阈值后临时排除节点，冷却期结束后自动恢复
+NODE_FAILURE_THRESHOLD = 2
+NODE_COOLDOWN_MS = 300000
 
 [env.dev]
 # Development 环境配置
