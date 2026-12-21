@@ -1,54 +1,23 @@
 name: Publish Docker Image
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - master
-    paths:
-      - "src/**"
-      - "public/**"
-      - "api/**"
-      - "scripts/**"
-      - "Dockerfile"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.json"
-      - "tsup.config.ts"
-      - ".github/workflows/docker.yml"
+    tags:
+      - '*'
 
 permissions:
   contents: read
   packages: write
 
-# 仅取消针对当前工作流正在进行的作业或运行
+# 同一 tag 的发布不被中途取消，避免推送到一半的镜像状态
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-      - name: Setup Node.js@lts environment
-        uses: actions/setup-node@v7
-        with:
-          node-version: "lts/*"
-          cache: "pnpm"
-      - run: pnpm i --frozen-lockfile
-      - run: pnpm run lint
-      - run: pnpm run build
-
   # amd64 / arm64 分别用原生 runner 构建并 push-by-digest，不用 QEMU 模拟，避免超时
   build:
     name: Build ${{ matrix.arch }}
-    needs: test # 等待 test 执行成功
     strategy:
       fail-fast: false
       matrix:
@@ -78,13 +47,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Resolve image reference
         id: image
-        # ghcr.io 要求仓库名小写
+        # ghcr.io / Docker Hub 均要求仓库名小写
         run: echo "ref=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - name: Extract Docker metadata
         id: metadata
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ steps.image.outputs.ref }}
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7.4.0
@@ -96,6 +65,7 @@ jobs:
           outputs: type=image,name=${{ steps.image.outputs.ref }},push-by-digest=true,name-canonical=true,push=true
           # 禁止生成 SBOM / provenance 文件
           provenance: false
+          sbom: false
       - name: Export digest
         run: |
           mkdir -p "$RUNNER_TEMP/digests"
@@ -108,7 +78,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # 合并各架构的镜像 digest 为多架构 manifest list，再分发到 docker.io / ghcr.io / 阿里云
+  # 合并各架构的镜像 digest 为多架构 manifest list，再分发到 Docker Hub / GHCR
   merge:
     name: Merge manifest
     needs: build
@@ -118,9 +88,6 @@ jobs:
       packages: write
       contents: read
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
       - name: Login to GitHub Container Registry
@@ -134,30 +101,23 @@ jobs:
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-      - name: Login to Alibaba Cloud Container Registry
-        uses: docker/login-action@v4.8.0
-        with:
-          registry: registry.cn-hangzhou.aliyuncs.com
-          username: ${{ secrets.ALIYUN_USERNAME }}
-          password: ${{ secrets.ALIYUN_PASSWORD }}
+      - name: Resolve image references
+        id: image
+        # ghcr.io / Docker Hub 均要求仓库名小写
+        run: |
+          echo "hub_ref=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "ghcr_ref=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - name: Extract Docker metadata
         id: metadata
         uses: docker/metadata-action@v6.2.0
         with:
-          # 发布到 docker.io / ghcr.io / registry.cn-hangzhou.aliyuncs.com
           images: |
-            ${{ github.repository }}
-            ghcr.io/${{ github.repository }}
-            registry.cn-hangzhou.aliyuncs.com/${{ github.repository }}
+            ${{ steps.image.outputs.hub_ref }}
+            ${{ steps.image.outputs.ghcr_ref }}
           tags: |
-            type=raw,value=latest,enable=true
-            type=raw,value={{date 'YYYY-MM-DD' tz='Asia/Shanghai'}},enable=true
-            type=sha,format=short,prefix=sha-,enable=true
+            type=ref,event=tag
+            type=raw,value=latest
           flavor: latest=false
-      - name: Resolve image reference
-        id: image
-        # ghcr.io 要求仓库名小写
-        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - name: Download digests
         uses: actions/download-artifact@v8.0.2
         with:
@@ -167,7 +127,7 @@ jobs:
       - name: Create multi-arch manifests
         env:
           TAGS: ${{ steps.metadata.outputs.tags }}
-          IMAGE_REF: ${{ steps.image.outputs.ref }}
+          IMAGE_REF: ${{ steps.image.outputs.ghcr_ref }}
         run: |
           set -euo pipefail
 
@@ -183,17 +143,15 @@ jobs:
 
           hub_tags=()
           ghcr_tags=()
-          aliyun_tags=()
           while IFS= read -r tag; do
             [ -z "$tag" ] && continue
             case "$tag" in
               ghcr.io/*) ghcr_tags+=(-t "$tag") ;;
-              registry.cn-hangzhou.aliyuncs.com/*) aliyun_tags+=(-t "$tag") ;;
               *) hub_tags+=(-t "$tag") ;;
             esac
           done <<< "$TAGS"
 
-          if [ "${#hub_tags[@]}" -eq 0 ] && [ "${#ghcr_tags[@]}" -eq 0 ] && [ "${#aliyun_tags[@]}" -eq 0 ]; then
+          if [ "${#hub_tags[@]}" -eq 0 ] && [ "${#ghcr_tags[@]}" -eq 0 ]; then
             echo "未解析出任何镜像标签" >&2
             exit 1
           fi
@@ -204,14 +162,3 @@ jobs:
           if [ "${#hub_tags[@]}" -gt 0 ]; then
             docker buildx imagetools create "${hub_tags[@]}" "${sources[@]}"
           fi
-          if [ "${#aliyun_tags[@]}" -gt 0 ]; then
-            docker buildx imagetools create "${aliyun_tags[@]}" "${sources[@]}"
-          fi
-      - name: Docker Hub README & description sync
-        # 该 Action 会接收 Registry 凭据，固定到 commit SHA（v1.0.6）避免可变 tag 被替换
-        uses: meeDamian/sync-readme@82715041300710d9be7c726c9d6c683b70451087
-        with:
-          user: ${{ secrets.DOCKER_USERNAME }}
-          pass: ${{ secrets.DOCKER_PASSWORD }}
-          slug: ${{ github.repository }}
-          description: "一个基于 hono 的 RSSHub 代理服务"

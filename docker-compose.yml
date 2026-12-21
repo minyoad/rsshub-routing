@@ -4,7 +4,7 @@ services:
   server:
     # build: .
     container_name: 'rsshub-never-die'
-    image: ${DOCKER_IMAGE:-caomeiyouren/rsshub-never-die}
+    image: ${DOCKER_IMAGE:-minyoad/rsshub-routing}
     restart: always
     ports:
       - "3000:3000"

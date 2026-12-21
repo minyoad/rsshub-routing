@@ -87,13 +87,13 @@
     "Cloudflare Workers",
     "Docker"
   ],
-  "homepage": "https://github.com/CaoMeiYouRen/rsshub-never-die#readme",
+  "homepage": "https://github.com/minyoad/rsshub-routing#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/CaoMeiYouRen/rsshub-never-die.git"
+    "url": "git+https://github.com/minyoad/rsshub-routing.git"
   },
   "bugs": {
-    "url": "https://github.com/CaoMeiYouRen/rsshub-never-die/issues"
+    "url": "https://github.com/minyoad/rsshub-routing/issues"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
